@@ -2,61 +2,67 @@
 
 Toolkit bash per migrare la posta da un server **IMAP** (cPanel, Plesk, Aruba, Dovecot…) verso **Microsoft 365**.
 
-Due strade, lo stesso file di input:
+Scegli **una** delle due strade qui sotto: ogni blocco è completo e autosufficiente, dall'inizio alla fine.
 
-- **Diretta** — sorgente → 365 in un colpo (`imapsync`).
-- **Backup locale + import differito** — sorgente → copia locale Maildir → 365 (`mbsync`). Ti lascia una copia di sicurezza indipendente e ti permette di importare con calma anche dopo che la sorgente è stata spenta.
+| Strada | Quando usarla | Vai a |
+|---|---|---|
+| 🟦 **A — Diretta** | Sorgente e 365 raggiungibili insieme. Più veloce, meno passaggi. | [↓ Strada A](#-strada-a--migrazione-diretta-imapsync) |
+| 🟩 **B — Backup + import** | Vuoi una copia di sicurezza locale e importare con calma, anche dopo aver spento la sorgente. | [↓ Strada B](#-strada-b--backup-locale--import-mbsync) |
 
-Tutti gli script sono **incrementali** (puoi rilanciarli: copiano solo le novità) e **non cancellano mai** nulla.
+> Entrambe sono **incrementali** (rilanciabili: copiano solo le novità) e **non cancellano mai** nulla.
 
 ---
 
-## Prerequisiti
+## 🟦 Strada A — Migrazione diretta (imapsync)
+
+Tutto ciò che serve per la migrazione diretta sorgente → 365.
+
+<details open>
+<summary><b>1. Installa lo strumento</b></summary>
 
 ```bash
-brew install imapsync   # per la strada diretta
-brew install isync      # per il backup locale (fornisce 'mbsync')
-# curl con IMAPS è già presente su macOS — serve per preflight.sh
+brew install imapsync
+# curl con IMAPS (per il preflight) è già presente su macOS
 ```
+</details>
 
-### Lato Microsoft 365 (da fare nel tenant, una volta)
-1. **IMAP abilitato** sulle caselle: `Set-CASMailbox -Identity utente@dominio -ImapEnabled $true`.
-2. **App password** per ogni casella (o auth basic IMAP consentita dal tenant / eccezione di Conditional Access).
+<details open>
+<summary><b>2. Prepara Microsoft 365</b> (una volta, nel tenant)</summary>
+
+1. **IMAP abilitato** sulle caselle:
+   ```powershell
+   Set-CASMailbox -Identity utente@dominio -ImapEnabled $true
+   ```
+2. **App password** per ogni casella (o auth basic IMAP consentita / eccezione Conditional Access).
 3. Caselle 365 **già create** con licenza e quota sufficienti.
+</details>
 
----
-
-## Configurazione
-
-Copia l'esempio e compilalo (una riga per casella, separatore `;`):
+<details open>
+<summary><b>3. Compila il CSV</b></summary>
 
 ```bash
 cp mailboxes.csv.example mailboxes.csv
 ```
-
+Una riga per casella, separatore `;` (le password possono contenere virgole):
 ```
 # source_host ; source_user ; source_password ; dest_user(365) ; dest_password(365)
 mail.vecchio.it ; mario@vecchio.it ; PassVecchia ; mario@nuovo.it ; AppPassword365
 ```
+`mailboxes.csv` è in `.gitignore`: le password non finiscono mai nel repository.
+</details>
 
-> `mailboxes.csv` è in `.gitignore`: le password **non** finiscono mai nel repository.
-
----
-
-## Uso
-
-### 1. Verifica pre-volo (sempre, prima di tutto)
+<details open>
+<summary><b>4. Verifica (pre-volo)</b></summary>
 
 ```bash
-./preflight.sh            # tool installati, CSV valido, login sorgente + 365
+./preflight.sh            # tool, CSV valido, login sorgente + 365
 ./preflight.sh --stats    # + conteggio cartelle e messaggi per lato
-./preflight.sh --src-only # solo sorgente (prima del backup)
-./preflight.sh --dst-only # solo 365 (prima del restore)
 ```
+Risolvi eventuali `FAIL` (ti dice il lato e il motivo: `auth`, `dns`, `connect`, `tls`, `timeout`) prima di procedere.
+</details>
 
-Controlla: tool presenti, struttura CSV (5 campi, email valide, nessun duplicato), login IMAP **lato per lato** (così sai esattamente chi fallisce: `auth`, `dns`, `connect`, `tls`, `timeout`).
-
-### 2A. Strada diretta (imapsync)
+<details open>
+<summary><b>5. Migra</b></summary>
 
 ```bash
 ./migrate.sh --dry        # connessione + elenco cartelle, NON copia nulla
@@ -64,30 +70,102 @@ Controlla: tool presenti, struttura CSV (5 campi, email valide, nessun duplicato
 ./migrate.sh              # migrazione completa di tutte le caselle
 ./migrate.sh --only info@ # solo le caselle il cui dest_user contiene la stringa
 ```
+Opzioni: `PARALLEL=4` (caselle in parallelo, tieni basso — 365 fa throttling), `RETRIES=2`, `CSV=altro.csv`.
+</details>
 
-### 2B. Strada backup locale + import (mbsync)
+<details open>
+<summary><b>6. Cut-over</b></summary>
+
+1. Rilancia `./migrate.sh` per recuperare il delta finale (è incrementale).
+2. Aggiorna i record **MX** del dominio verso Microsoft 365.
+3. Riconfigura i client sui nuovi account 365.
+</details>
+
+---
+
+## 🟩 Strada B — Backup locale + import (mbsync)
+
+Tutto ciò che serve per scaricare in locale e importare quando vuoi.
+
+<details open>
+<summary><b>1. Installa lo strumento</b></summary>
+
+```bash
+brew install isync   # fornisce il comando 'mbsync'
+# curl con IMAPS (per il preflight) è già presente su macOS
+```
+</details>
+
+<details open>
+<summary><b>2. Prepara Microsoft 365</b> (una volta, nel tenant)</summary>
+
+1. **IMAP abilitato** sulle caselle:
+   ```powershell
+   Set-CASMailbox -Identity utente@dominio -ImapEnabled $true
+   ```
+2. **App password** per ogni casella (o auth basic IMAP consentita / eccezione Conditional Access).
+3. Caselle 365 **già create** con licenza e quota sufficienti.
+</details>
+
+<details open>
+<summary><b>3. Compila il CSV</b></summary>
+
+```bash
+cp mailboxes.csv.example mailboxes.csv
+```
+Una riga per casella, separatore `;` (le password possono contenere virgole):
+```
+# source_host ; source_user ; source_password ; dest_user(365) ; dest_password(365)
+mail.vecchio.it ; mario@vecchio.it ; PassVecchia ; mario@nuovo.it ; AppPassword365
+```
+`mailboxes.csv` è in `.gitignore`: le password non finiscono mai nel repository.
+</details>
+
+<details open>
+<summary><b>4. Verifica (pre-volo)</b></summary>
+
+```bash
+./preflight.sh --src-only   # prima del backup: verifica solo la sorgente
+./preflight.sh --dst-only   # prima del restore: verifica solo 365
+```
+Risolvi eventuali `FAIL` (ti dice il lato e il motivo) prima di procedere.
+</details>
+
+<details open>
+<summary><b>5. Backup locale</b></summary>
 
 ```bash
 ./backup.sh               # sorgente -> ./backup/<utente>/ (Maildir, incrementale)
-                          # ora hai una copia locale: la sorgente può spegnersi
-./restore.sh              # ./backup/<utente>/ -> Microsoft 365 (incrementale)
+./backup.sh --only info@  # solo alcune caselle
 ```
+Ora hai una copia di sicurezza locale: la sorgente può anche essere spenta.
+Su disco esterno: `BACKUP_DIR=/Volumes/Disco/mail ./backup.sh`.
+</details>
 
-Backup su disco esterno: `BACKUP_DIR=/Volumes/Disco/mail ./backup.sh` (e idem per `restore.sh`).
+<details open>
+<summary><b>6. Import su 365</b></summary>
 
----
+```bash
+./restore.sh              # ./backup/<utente>/ -> Microsoft 365 (incrementale)
+./restore.sh --only info@ # solo alcune caselle
+```
+Usa lo stesso `BACKUP_DIR` del backup se l'hai cambiato.
+</details>
 
-## Cut-over (passaggio definitivo)
+<details open>
+<summary><b>7. Cut-over</b></summary>
 
-Essendo tutto incrementale, il giorno del passaggio:
-
-1. Fai un ultimo giro per recuperare il delta (`./migrate.sh` oppure `./backup.sh` + `./restore.sh`).
+1. Ultimo `./backup.sh` (delta finale) seguito da `./restore.sh`.
 2. Aggiorna i record **MX** del dominio verso Microsoft 365.
-3. Riconfigura i client dei clienti sui nuovi account 365.
+3. Riconfigura i client sui nuovi account 365.
+</details>
 
 ---
 
-## Opzioni utili (variabili d'ambiente)
+## Riferimento
+
+<details>
+<summary><b>Variabili d'ambiente</b></summary>
 
 | Variabile | Default | Dove | Significato |
 |---|---|---|---|
@@ -96,10 +174,10 @@ Essendo tutto incrementale, il giorno del passaggio:
 | `RETRIES` | `2` | migrate | Tentativi per casella |
 | `BACKUP_DIR` | `./backup` | backup, restore | Cartella della copia locale |
 | `DST_HOST` | `outlook.office365.com` | tutti | Host IMAP di destinazione |
+</details>
 
----
-
-## File del toolkit
+<details>
+<summary><b>File del toolkit</b></summary>
 
 | File | Ruolo |
 |---|---|
@@ -110,12 +188,13 @@ Essendo tutto incrementale, il giorno del passaggio:
 | `restore.sh` | Importa la copia locale su Microsoft 365 |
 | `mailboxes.csv.example` | Formato del file di input |
 
-I log di ogni esecuzione finiscono in `logs/<tipo>-<timestamp>/`, con un file per casella.
+I log di ogni esecuzione finiscono in `logs/<tipo>-<timestamp>/`, un file per casella.
+</details>
 
----
-
-## Note di sicurezza
+<details>
+<summary><b>Sicurezza</b></summary>
 
 - `mailboxes.csv`, `logs/`, `backup/` e i file `*.mbsyncrc` sono **esclusi dal repository** (`.gitignore`).
 - Nessuno script cancella posta: `imapsync` non usa `--delete*`, `mbsync` usa `Expunge None`.
 - Tratta `mailboxes.csv` come un file di credenziali: permessi ristretti e niente condivisione.
+</details>
