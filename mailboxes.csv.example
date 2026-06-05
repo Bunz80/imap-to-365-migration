@@ -1,0 +1,8 @@
+# Una riga per casella. Separatore: ; (così le password possono contenere virgole)
+# Le righe che iniziano con # e le righe vuote vengono ignorate.
+#
+# colonne:
+# source_host ; source_user ; source_password ; dest_user(365) ; dest_password(365)
+#
+mail.vecchiodominio.it ; mario.rossi@vecchiodominio.it ; PassVecchia1 ; mario.rossi@nuovodominio.it ; AppPassword365A
+mail.vecchiodominio.it ; info@vecchiodominio.it        ; PassVecchia2 ; info@nuovodominio.it        ; AppPassword365B

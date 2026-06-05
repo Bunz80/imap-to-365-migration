@@ -1,0 +1,10 @@
+# Dati sensibili — MAI committare
+mailboxes.csv
+*.mbsyncrc
+
+# Output runtime
+logs/
+backup/
+
+# macOS
+.DS_Store
